@@ -22,7 +22,10 @@ import kotlinx.coroutines.flow.asStateFlow
 class DolbyRepository(private val context: Context) : AutoCloseable {
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
-    private var dolbyEffect = createDolbyEffect()
+    // One DAP handle for the whole app: every handle on the session 0 DAP takes control from
+    // the others, so per-screen handles kept failing with "invalid parameter operation".
+    private val dolbyEffect: DolbyAudioEffect
+        get() = sharedEffect()
     
     private val defaultPrefs = context.getSharedPreferences("dolby_prefs", Context.MODE_PRIVATE)
     private val presetsPrefs = context.getSharedPreferences(DolbyConstants.PREF_FILE_PRESETS, Context.MODE_PRIVATE)
@@ -41,14 +44,6 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     private var cachedPresets: List<EqualizerPreset>? = null
     private val presetCacheLock = Any()
 
-    private fun createDolbyEffect(): DolbyAudioEffect {
-        return try {
-            DolbyAudioEffect(EFFECT_PRIORITY, audioSession = 0)
-        } catch (e: Exception) {
-            DolbyConstants.dlog(TAG, "Failed to create Dolby effect: ${e.message}")
-            throw e
-        }
-    }
 
     private fun checkEffect() {
         if (isReleased) {
@@ -59,8 +54,7 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         try {
             if (!dolbyEffect.hasControl()) {
                 DolbyConstants.dlog(TAG, "Lost audio effect control, recreating")
-                dolbyEffect.release()
-                dolbyEffect = createDolbyEffect()
+                recreateSharedEffect()
                 if (!shouldBypassDolbyProcessing()) {
                     restoreSavedProfileIfNeeded()
                 }
@@ -140,7 +134,13 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         checkEffect()
         val savedEnabled = defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
         val runtimeEnabled = savedEnabled && !shouldBypassDolbyProcessing()
-        dolbyEffect.dsOn = runtimeEnabled
+        try {
+            dolbyEffect.dsOn = runtimeEnabled
+        } catch (e: Exception) {
+            // The DAP may not be ready yet early in boot; playback and device changes retry.
+            DolbyConstants.dlog(TAG, "Error applying Dolby state: ${e.message}")
+            return
+        }
         if (runtimeEnabled) {
             restoreSavedProfileIfNeeded()
         } else if (savedEnabled) {
@@ -952,11 +952,7 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         if (!isReleased) {
             DolbyConstants.dlog(TAG, "Releasing repository resources")
             isReleased = true
-            try {
-                dolbyEffect.release()
-            } catch (e: Exception) {
-                DolbyConstants.dlog(TAG, "Error releasing effect: ${e.message}")
-            }
+            // The DAP handle is shared by the whole app and stays alive.
         }
     }
     
@@ -967,6 +963,22 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     companion object {
         private const val TAG = "DolbyRepository"
         private const val EFFECT_PRIORITY = 100
+
+        private val effectLock = Any()
+        private var effect: DolbyAudioEffect? = null
+
+        private fun sharedEffect(): DolbyAudioEffect = synchronized(effectLock) {
+            effect ?: DolbyAudioEffect(EFFECT_PRIORITY, audioSession = 0).also { effect = it }
+        }
+
+        private fun recreateSharedEffect(): DolbyAudioEffect = synchronized(effectLock) {
+            try {
+                effect?.release()
+            } catch (e: Exception) {
+                DolbyConstants.dlog(TAG, "Error releasing effect: ${e.message}")
+            }
+            DolbyAudioEffect(EFFECT_PRIORITY, audioSession = 0).also { effect = it }
+        }
 
         @Volatile
         private var communicationBypassForced = false

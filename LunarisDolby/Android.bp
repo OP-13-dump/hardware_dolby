@@ -7,7 +7,7 @@
 //
 
 android_app {
-    name: "XiaomiDolby",
+    name: "LunarisDolby",
 
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
@@ -38,6 +38,10 @@ android_app {
         "preinstalled-packages-platform-dolby.xml",
         "privapp-permissions-dolby.xml",
     ],
+
+    optimize: {
+        enabled: true,
+    },
 }
 
 prebuilt_etc {

@@ -11,7 +11,7 @@ Stack
 - Effects (audio effect HAL V2): `libswdapaidl` (software DAP),
   `libdlbvolaidl` (volume listener), `libswgamedapaidl` (game DAP)
 - Codec2: `vendor.dolby.media.c2-default-service-dax` (AC3/EAC3/EAC3-JOC/AC4)
-- App: XiaomiDolby (Lunaris-based), replaces MusicFX/AudioFX
+- App: LunarisDolby (Ghosuto/hardware_dolby@16, with the AIDL DAP fixes), replaces MusicFX/AudioFX
 - Dolby Vision (optional, `TARGET_INCLUDES_DolbyVision`): HEVC/AVC decoders and
   HEVC encoder (`c2.dolby.*`), served over AIDL, see "Dolby Vision" below
 
